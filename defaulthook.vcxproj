@@ -76,7 +76,7 @@
       <EnableUAC>false</EnableUAC>
       <ModuleDefinitionFile>$(ProjectDir)\powrprof.def</ModuleDefinitionFile>
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
-      <AdditionalDependencies>Winmm.lib;ntdll.lib;dbghelp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d3d12.lib;dxgi.lib;Winmm.lib;ntdll.lib;dbghelp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -112,11 +112,20 @@
       <EnableUAC>false</EnableUAC>
       <ModuleDefinitionFile>$(ProjectDir)\powrprof.def</ModuleDefinitionFile>
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
-      <AdditionalDependencies>Winmm.lib;ntdll.lib;dbghelp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d3d12.lib;dxgi.lib;Winmm.lib;ntdll.lib;dbghelp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="arxan.cpp" />
+    <ClCompile Include="demo_mode.cpp" />
+    <ClCompile Include="theater.cpp" />
+    <ClCompile Include="theater_fx.cpp" />
+    <ClCompile Include="demo_overlay_dx12.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)\libs\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="demo_panel.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)\libs\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="exceptions.cpp" />
     <ClCompile Include="instrumentationCallbacks.cpp" />
@@ -184,6 +193,16 @@
     <ClCompile Include="libs\minhook\src\hde\hde32.c" />
     <ClCompile Include="libs\minhook\src\hde\hde64.c" />
     <ClCompile Include="libs\minhook\src\hook.c" />
+    <ClCompile Include="libs\imgui\imgui.cpp" />
+    <ClCompile Include="libs\imgui\imgui_draw.cpp" />
+    <ClCompile Include="libs\imgui\imgui_tables.cpp" />
+    <ClCompile Include="libs\imgui\imgui_widgets.cpp" />
+    <ClCompile Include="libs\imgui\backends\imgui_impl_win32.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)\libs\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="libs\imgui\backends\imgui_impl_dx12.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)\libs\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="libs\patterns\Hooking.Patterns.cpp" />
     <ClCompile Include="libs\minhook\src\trampoline.c" />
     <ClCompile Include="main.cpp" />
@@ -198,6 +217,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="arxan.h" />
+    <ClInclude Include="demo_mode.h" />
+    <ClInclude Include="theater.h" />
+    <ClInclude Include="theater_fx.h" />
+    <ClInclude Include="camera_path.h" />
+    <ClInclude Include="demo_overlay.h" />
+    <ClInclude Include="demo_panel.h" />
     <ClInclude Include="exceptions.h" />
     <ClInclude Include="instrumentationCallbacks.h" />
     <ClInclude Include="libs\asmjit\src\asmjit\a64.h" />

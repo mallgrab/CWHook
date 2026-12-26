@@ -30,6 +30,7 @@
 #include "arxan.h"
 #include "paths.h"
 #include "pluginloader.h"
+#include "demo_mode.h"
 
 bool weAreDebugging = false;
 DWORD inputThreadId = -1;
@@ -167,7 +168,8 @@ NTSTATUS NtAllocateVirtualMemoryFunc(HANDLE ProcessHandle,
 			RemoveNtdllChecksumChecks();
 			RestoreNtdllDbgFunctions();
 
-			InitializePluginLoader();
+			//InitializePluginLoader();
+			InitializeDemoMode();
 			CreateThread(NULL, NULL, (LPTHREAD_START_ROUTINE)DbgRemove, NULL, NULL, NULL);
 
 			bInit = true;
