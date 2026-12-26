@@ -56,14 +56,60 @@ LONG WINAPI exceptionHandler(const LPEXCEPTION_POINTERS info)
 			auto sizeOfImage = pNTHeaders->OptionalHeader.SizeOfImage;
 			uint64_t baseAddressEnd = baseAddressStart + sizeOfImage;
 
-			static int counter = 0;
-			counter++;
 
+			// This diagnostic runs on multiple game threads. Do not allocate
+			// or block while handling an exception.
+			static SRWLOCK locationsLock = SRWLOCK_INIT;
+			static uint64_t locations[101] = {};
+			static unsigned locationCount = 1;
+			unsigned loggedLocationCount = 0;
+			if (TryAcquireSRWLockExclusive(&locationsLock))
+			{
+				bool known = false;
+				for (unsigned i = 0; i < locationCount; ++i)
+					known |= locations[i] == exceptionAddr;
+				if (!known)
+					locations[locationCount++] = exceptionAddr;
+				if (locationCount == _countof(locations))
+					locationCount = 0;
+				loggedLocationCount = locationCount;
+				ReleaseSRWLockExclusive(&locationsLock);
+			}
+
+			/*
+			83 F8 05 E9
+			83 F8 05 75
+			BlackOpsColdWar.exe+1234E2A - 83 F8 05              - cmp eax,05 { 00000005 }
+			BlackOpsColdWar.exe+1234E2D - E9 0C76D31C           - jmp BlackOpsColdWar.exe+1DF6C43E
+
+			83 F8 0F E9
+			83 F8 0F 75
+			BlackOpsColdWar.exe+6C9ECA - 83 F8 0F              - cmp eax,0F { 15 }
+			BlackOpsColdWar.exe+6C9ECD - 75 2E                 - jne BlackOpsColdWar.exe+6C9EFD
+
+			middle of decryption:
+			80 79 FF 05
+			80 79 FE 0F
+
+			80 39 C3 75
+			80 39 C3 E9
+			BlackOpsColdWar.exe+CCD63F7 - 80 79 FF 05           - cmp byte ptr [rcx-01],05 { 5 }
+			BlackOpsColdWar.exe+CCD63FB - 75 0B                 - jne BlackOpsColdWar.exe+CCD6408
+			BlackOpsColdWar.exe+CCD63FD - 80 39 C3              - cmp byte ptr [rcx],-3D { 195 }
+			BlackOpsColdWar.exe+CCD6400 - 75 06                 - jne BlackOpsColdWar.exe+CCD6408
+			BlackOpsColdWar.exe+CCD6402 - 80 79 FE 0F           - cmp byte ptr [rcx-02],0F { 15 }
+			BlackOpsColdWar.exe+CCD6406 - 74 11                 - je BlackOpsColdWar.exe+CCD6419
+			*/
+
+			printf("locationHit: %u\n\n", loggedLocationCount);
+
+			/*
 			printf("bp1: %llx %llx %d\n", exceptionAddr, idaExceptionAddr, counter);
 			fprintf(logFile, "bp1: %llx %llx %d\n", exceptionAddr, idaExceptionAddr, counter);
 			fflush(logFile);
 
 			printf("loc %llx\n", info->ContextRecord->Rax);
+			*/
 		}
 		
 		if (info->ContextRecord->Dr6 & 0x2)
@@ -117,6 +163,7 @@ LONG WINAPI exceptionHandler(const LPEXCEPTION_POINTERS info)
 		return EXCEPTION_CONTINUE_EXECUTION;
 	}
 
+	/* TODO: uncomment this later since i think our int2d shit is broken a little bit cus we jmp into invalid code
 	if (info->ExceptionRecord->ExceptionCode == 0xc0000005)
 	{
 		static int access_violation_counter = 0;
@@ -147,6 +194,7 @@ LONG WINAPI exceptionHandler(const LPEXCEPTION_POINTERS info)
 			__debugbreak();
 		}
 	}
+	*/
 
 	return EXCEPTION_CONTINUE_SEARCH;
 }

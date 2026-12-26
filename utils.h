@@ -47,7 +47,8 @@ struct splitChecksumHook
 enum checksumType {
 	intactSmall,
 	intactBig,
-	split
+	split,
+	int2d,
 };
 
 struct inlineAsmStub {

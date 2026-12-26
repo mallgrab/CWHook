@@ -28,6 +28,8 @@
 
 int main()
 {
+	SanitizeProcessDebugState();
+
 	uint64_t baseAddr = reinterpret_cast<uint64_t>(GetModuleHandle(nullptr));
 
 	HANDLE hFile = CreateFile("C://Windows//System32//ntdll.dll", GENERIC_READ,
@@ -37,11 +39,11 @@ int main()
 	GetFileSizeEx(hFile, &size);
 	ntdllSize = 4096 * ceil(size.QuadPart / 4096.0f);
 
-	exceptionHandle = AddVectoredExceptionHandler(true, exceptionHandler);
-
-	auto* const peb = reinterpret_cast<PPEB>(__readgsqword(0x60));
-	peb->BeingDebugged = false;
-	*reinterpret_cast<PDWORD>(LPSTR(peb) + 0xBC) &= ~0x70;
+	// InitializeEarlyExceptionHooks() already registered CWHook's own VEH with
+	// the untrampolined ntdll export from powrprof!DllMain. Keep this fallback
+	// for any alternate entry path; the hook recognizes exceptionHandler as own.
+	if (!exceptionHandle)
+		exceptionHandle = AddVectoredExceptionHandler(1, exceptionHandler);
 
 	AllocConsole();
 	freopen("CONIN$", "r", stdin);
@@ -49,12 +51,13 @@ int main()
 	freopen("CONOUT$", "w", stderr);
 
 	printf("address %llx\n", baseAddr);
+	printf("address crash %llx\n", baseAddr + 0x1DED46E0);
 	//inputHandle = CreateThread(nullptr, 0, ConsoleInput, module, 0, &inputThreadId);
 	//printf("inputThreadId: %llx\n", inputThreadId);
 
 	SetSyscallsFromNtdll();
 	RestoreNtdllDbgFunctions();
-	MH_Initialize();
+	// MinHook is initialized in InitializeEarlyExceptionHooks() during DllMain.
 	InitializeSystemHooks();
 
 	logFile = fopen("log.txt", "w+");
@@ -67,6 +70,8 @@ int main()
 	HMODULE moduleNtdll = GetModuleHandle("ntdll.dll");
 
 	placeHardwareBP((char*)GetProcAddress(moduleNtdll, "NtAllocateVirtualMemory")+0x12, 3, Condition::Execute);
+
+	placeHardwareBP((char*)GetProcAddress(moduleNtdll, "NtAllocateVirtualMemory")+0x12, 0, Condition::ReadWrite);
 
 	// arxan applies checksum checks & healing to INT2D
 	NtdllAsmStub();

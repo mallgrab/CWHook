@@ -397,6 +397,12 @@ void setupFunctions() {
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH:
+		// Install the earliest protections before any console/file work or
+		// game TLS callbacks. Arxan initializes from the game's TLS callbacks,
+		// so its VEH/SEH registrations must be intercepted from here.
+		SanitizeProcessDebugState();
+		InitializeEarlyExceptionHooks();
+
 		char path[MAX_PATH];
 		GetWindowsDirectory(path, sizeof(path));
 

@@ -21,6 +21,7 @@ uint64_t ProtectVirtualMemorySysCall = 0x0;
 uint64_t NtQueryObjectSysCall = 0x0;
 uint64_t NtCreateDebugObjectSysCall = 0x0;
 uint64_t NtCloseSysCall = 0x0;
+uint64_t NtQueryPerformanceCounterSysCall = 0x0;
 
 void SetSyscallsFromNtdll()
 {
@@ -40,6 +41,7 @@ void SetSyscallsFromNtdll()
 		void* NtQueryObjectAddr					= (void*)GetProcAddress(ntdllModule, "NtQueryObject");
 		void* NtCreateDebugObjectAddr			= (void*)GetProcAddress(ntdllModule, "NtCreateDebugObject");
 		void* NtCloseAddr						= (void*)GetProcAddress(ntdllModule, "NtClose");
+		void* NtQueryPerformanceCounterAddr						= (void*)GetProcAddress(ntdllModule, "NtQueryPerformanceCounter");
 
 		SetInformationSysCall			= *(uint32_t*)((char*)NtSetInformationThreadAddr + 0x4);
 		CreateThreadSysCall				= *(uint32_t*)((char*)NtCreateThreadAddr + 0x4);
@@ -53,5 +55,6 @@ void SetSyscallsFromNtdll()
 		NtQueryObjectSysCall			= *(uint32_t*)((char*)NtQueryObjectAddr + 0x4);
 		NtCreateDebugObjectSysCall		= *(uint32_t*)((char*)NtCreateDebugObjectAddr + 0x4);
 		NtCloseSysCall					= *(uint32_t*)((char*)NtCloseAddr + 0x4);
+		NtQueryPerformanceCounterSysCall					= *(uint32_t*)((char*)NtQueryPerformanceCounterAddr + 0x4);
 	}
 }

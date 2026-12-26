@@ -419,12 +419,7 @@ void SuspendAllThreads()
 	//printf("suspended: %llx %d\n", GetCurrentThreadId(), GetCurrentThreadId());
 	RestoreNtdllDbgFunctions();
 
-	for (int i = 0; i < VectoredExceptions.size(); i++)
-	{
-		auto result = RemoveVectoredExceptionHandler(VectoredExceptions[i]);
-		//if (result != NULL)
-		//	printf("removed exception handle at %llx\n", VectoredExceptions[i]);
-	}
+	RemoveAllRegisteredVectoredExceptionHandlers();
 
 	//auto result = RemoveVectoredExceptionHandler(exceptionHandle);
 	//if (result != NULL)

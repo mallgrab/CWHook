@@ -1,5 +1,3 @@
-#include <asmjit/core/operand.h>
-#include <asmjit/x86/x86operand.h>
 #include <cstring>
 #define PHNT_VERSION PHNT_WIN10_22H2
 #include <phnt_windows.h>
@@ -21,8 +19,8 @@
 #include <iostream>
 #include <filesystem>
 
-#include <asmjit/core/jitruntime.h>
-#include <asmjit/x86/x86assembler.h>
+#define ASMJIT_STATIC
+#include <asmjit/asmjit.h>
 
 #include "libs/patterns/Hooking.Patterns.h"
 #include "libs/minhook/include/MinHook.h"
@@ -279,6 +277,38 @@ NTSTATUS ntdllSyscallQueryInformation(HANDLE handle, THREADINFOCLASS ThreadInfor
 		return 0x80000002;
 }
 
+static LARGE_INTEGER OnePerformanceCounter = { 0 };
+static LARGE_INTEGER OnePerformanceFrequency = { 0 };
+
+NTSTATUS NTAPI NtQueryPerformanceCounterFunc(PLARGE_INTEGER PerformanceCounter, PLARGE_INTEGER PerformanceFrequency)
+{
+	if (!OnePerformanceCounter.QuadPart)
+	{
+		NtQueryPerformanceCounter(&OnePerformanceCounter, &OnePerformanceFrequency);
+	}
+	else
+	{
+		OnePerformanceCounter.QuadPart++;
+	}
+
+	NTSTATUS ntStat = NtQueryPerformanceCounter(PerformanceCounter, PerformanceFrequency);
+
+	if (ntStat == STATUS_SUCCESS)
+	{
+		if (PerformanceFrequency) //OPTIONAL
+		{
+			PerformanceFrequency->QuadPart = OnePerformanceFrequency.QuadPart;
+		}
+
+		if (PerformanceCounter)
+		{
+			PerformanceCounter->QuadPart = OnePerformanceCounter.QuadPart;
+		}
+	}
+
+	return ntStat;
+}
+
 NTSTATUS ntdllSyscallCreateThreadEx(PHANDLE ThreadHandle, NTSTATUS syscallResult)
 {
 	NTSTATUS setThreadResult = SetThreadContextOrig(*(PHANDLE*)ThreadHandle, &context);
@@ -398,6 +428,7 @@ void NtdllAsmStub()
 	asmjit::Label SetInformation = a.newLabel();
 	asmjit::Label QueryInformation = a.newLabel();
 	asmjit::Label CreateThreadEx = a.newLabel();
+	asmjit::Label QueryPerformanceCounter = a.newLabel();
 	asmjit::Label RegularSyscall = a.newLabel();
 	asmjit::Label NtClose = a.newLabel();
 	asmjit::Label NtClose_L1 = a.newLabel();
@@ -423,6 +454,8 @@ void NtdllAsmStub()
 	a.je(NtQueryObject);
 	a.cmp(rax, NtCloseSysCall);
 	a.je(NtClose);
+	//a.cmp(rax, NtQueryPerformanceCounterSysCall);
+	//a.je(QueryPerformanceCounter);
 
 	a.cmp(rax, QueryInformationProcessSysCall);
 	a.je(QueryInformationProcess);
@@ -567,6 +600,17 @@ void NtdllAsmStub()
 		a.je(RegularSyscall);
 		a.ret();
 
+		/*
+	a.bind(QueryPerformanceCounter);
+		a.mov(rax, NtQueryPerformanceCounterSysCall);
+		a.syscall();
+		a.mov(rcx, rax);
+		a.sub(rsp, 0x20);
+		a.call(NtQueryPerformanceCounterFunc);
+		a.add(rsp, 0x20);
+		a.ret();
+		*/
+
 	a.bind(CreateThreadEx);
 		// remove hide from debugger flag
 		a.movzx(eax, dword_ptr(rsp, 0x38));
@@ -633,11 +677,12 @@ void NtdllAsmStub()
 	void* asmjitResult = nullptr;
 	runtime.add(&asmjitResult, &code);
 
-
 	// copy over the content to the stub
 	uint8_t* tempBuffer = (uint8_t*)malloc(sizeof(uint8_t) * code.codeSize());
 	memcpy(tempBuffer, asmjitResult, code.codeSize());
 	memcpy(ntdllAsmStubLocation, tempBuffer, sizeof(uint8_t) * code.codeSize());
+
+	runtime.release(asmjitResult);
 
 	DWORD old_protect{};
 	VirtualProtect(ntdllAsmStubLocation, allocationSize, PAGE_EXECUTE, &old_protect);
@@ -701,8 +746,9 @@ void CreateInlineAsmStub()
 	size_t splitCount = locationsSplit.size();
 	size_t totalCount = intactCount + intactBigCount + splitCount;
 
-	const size_t allocationSize = sizeof(uint8_t) * 128;
-	inlineStubs = (inlineAsmStub*)malloc(sizeof(inlineAsmStub) * totalCount);
+	const size_t allocationSize = sizeof(uint8_t) * 2048;
+	inlineStubs = (inlineAsmStub*)malloc(sizeof(inlineAsmStub) * 2048);
+	memset(inlineStubs, 0, sizeof(inlineAsmStub) * 2048);
 
 	for (int i=0; i < intactCount; i++)
 	{
@@ -882,6 +928,8 @@ void CreateInlineAsmStub()
 		memcpy(tempBuffer, asmjitResult, code.codeSize());
 		memcpy(currentStubOffset, tempBuffer, sizeof(uint8_t) * code.codeSize());
 
+		runtime.release(asmjitResult);
+
 		size_t callInstructionBytes = inlineStubs[i].bufferSize;
 		size_t callInstructionLength = sizeof(uint8_t) * callInstructionBytes;
 
@@ -963,8 +1011,19 @@ bool arxanHealingChecksum(uint64_t rbp)
 		// TODO: if 0x7 is too big then "mov [rdx], al" will make the game crash probably because its trying to overwrite areas next to our hooks that have to get modified.
 		// we could do two seperate functions since "mov [rdx], eax" would be a 32 byte offset (?) and "mov [rdx], al" would be 4 byte offset (?)
 
-		if (rbpAddressLocationPtr+0x7 >= (uint64_t)inlineStubs[i].functionAddress && 
-			rbpAddressLocationPtr-0x7 <= (uint64_t)inlineStubs[i].functionAddress)
+		if (inlineStubs[i].functionAddress == NULL)
+			continue;
+
+		/*
+		if (inlineStubs[i].type == int2d && rbpAddressLocationPtr + 0x4 >= (uint64_t)inlineStubs[i].functionAddress &&
+			rbpAddressLocationPtr - 0x4 <= (uint64_t)inlineStubs[i].functionAddress)
+		{
+			return true;
+		}
+		*/
+
+		if (rbpAddressLocationPtr + 0x7 >= (uint64_t)inlineStubs[i].functionAddress && 
+			rbpAddressLocationPtr - 0x7 <= (uint64_t)inlineStubs[i].functionAddress)
 		{
 			return true;
 		}
@@ -1143,6 +1202,8 @@ void CreateChecksumHealingStub()
 			memcpy(tempBuffer, asmjitResult, code.codeSize());
 			memcpy(currentStubOffset, tempBuffer, sizeof(uint8_t) * code.codeSize());
 
+			runtime.release(asmjitResult);
+
 			size_t callInstructionBytes = healingLocations[type].length;
 			size_t callInstructionLength = sizeof(uint8_t) * callInstructionBytes;
 
@@ -1225,6 +1286,210 @@ void ReplaceNtdllStackWithOurOwn(uint64_t addr, uint64_t locationCount)
 	}
 }
 
+/*
+void fakeException(char* addr, _CONTEXT* context)
+{
+	_EXCEPTION_POINTERS fakeInfo{};
+	_EXCEPTION_RECORD fakeRecord{};
+	fakeInfo.ExceptionRecord = &fakeRecord;
+	fakeInfo.ContextRecord = context;
+
+	fakeRecord.ExceptionAddress = addr + 3;
+	fakeRecord.ExceptionCode = EXCEPTION_BREAKPOINT;
+
+	if (VectoredExceptions.size() != 0)
+	{
+		typedef LONG(__stdcall* exceptionHandler_t)(const LPEXCEPTION_POINTERS info);
+		exceptionHandler_t funcPtr = (exceptionHandler_t)VectoredExceptions[0].func;
+		auto result = funcPtr(&fakeInfo);
+	}
+	//printf("fake exception %llx, %llx\n", addr, context);
+}
+*/
+
+void fakeException(char* addr, _CONTEXT* context)
+{
+	_EXCEPTION_POINTERS fakeInfo{};
+	_EXCEPTION_RECORD fakeRecord{};
+	fakeInfo.ExceptionRecord = &fakeRecord;
+	fakeInfo.ContextRecord = context;
+
+	fakeRecord.ExceptionAddress = addr + 3;
+	fakeRecord.ExceptionCode = EXCEPTION_BREAKPOINT;
+
+	if ((uint64_t)addr == (uint64_t)context)
+		printf("crash inbound\n");
+
+	PVECTORED_EXCEPTION_HANDLER handler = GetFirstRegisteredVectoredExceptionHandler();
+	if (handler != nullptr)
+	{
+		typedef LONG(__stdcall* exceptionHandler_t)(const LPEXCEPTION_POINTERS info);
+		exceptionHandler_t funcPtr = reinterpret_cast<exceptionHandler_t>(handler);
+		auto result = funcPtr(&fakeInfo);
+	}
+}
+
+// inspired by https://github.com/Brentdevent/S2x/
+void RemoveInt2DAntiDebugging()
+{
+	// if we call this when the first VEH gets added we get 1 more location, idk if it could cause us an issue
+	hook::pattern int2dLocations = hook::module_pattern(GetModuleHandle(nullptr), "CD 2D E9 ? ? ? ?");
+	size_t int2DCount = int2dLocations.size();
+	printf("found %d int2d locations\n", int2DCount);
+
+	static uint8_t* int2DAsmStubLocation = nullptr;
+	uint64_t AMOUNT_OF_STUBS = 4096;
+
+	const size_t allocationSize = sizeof(uint8_t) * 128 * AMOUNT_OF_STUBS;
+	static bool bInit = true;
+	static uint32_t counter = 0;
+	counter += int2DCount;
+
+	if (counter > 1024)
+		printf("crash incoming\n");
+
+	// allocate asm stub rwx page
+	if (bInit)
+	{
+		int2DAsmStubLocation = allocate_somewhere_near(GetModuleHandle(nullptr), allocationSize);
+		memset(int2DAsmStubLocation, 0x90, allocationSize);
+
+		DWORD old_protect{};
+		VirtualProtect(int2DAsmStubLocation, allocationSize, PAGE_EXECUTE_READWRITE, &old_protect);
+
+		bInit = false;
+	}
+
+	if (int2DCount == 0)
+		return;
+
+	for (int i = 0; i < int2DCount; i++)
+	{
+		char* functionAddress = (char*)int2dLocations.get(i).get<void*>(0);
+
+ 		inlineStubs[stubCounter].functionAddress = functionAddress;
+		inlineStubs[stubCounter].type = int2d;
+		stubCounter++;
+
+		/*
+		location + 3 (7BDFF11B)
+		reverse order of 0x7BDFF11B -> 0x1BF1DF7B
+		0x7FF7D0717924 + 0x1BF1DF7B
+		+ 4 (1B F1 DF 7B = 4 bytes)
+		*/
+
+		uint32_t jmpAddress32 = *(uint32_t*)(functionAddress + 3);
+		int32_t negJmpAddress32 = jmpAddress32;
+
+		bool jumpDistanceNegative = jmpAddress32 >> 31;
+
+		uint64_t jmpAddress64 = 0;
+
+
+		if (jumpDistanceNegative)
+			jmpAddress64 = (uint64_t)functionAddress + negJmpAddress32 + 7;
+		else
+			jmpAddress64 = (uint64_t)functionAddress + jmpAddress32 + 7;
+
+		char* jmpAddress = (char*)jmpAddress64;
+		_CONTEXT* fakeContext = new _CONTEXT{};
+
+		// assembly stub
+		static asmjit::JitRuntime runtime;
+		asmjit::CodeHolder code;
+		code.init(runtime.environment());
+
+		using namespace asmjit::x86;
+		Assembler a(&code);
+
+		// example stub
+		asmjit::Label DEBUG = a.newLabel();
+
+		a.push(rcx);
+		a.mov(rcx, fakeContext);
+		a.sub(rsp, 0x20);
+		a.call(RtlCaptureContext);
+		a.add(rsp, 0x20);
+		a.pop(rcx);
+
+		/*
+		a.bind(DEBUG);
+		a.int3();
+		a.jmp(DEBUG);
+		*/
+
+		a.push(rcx);
+		a.push(rdx);
+		a.mov(rcx, functionAddress);
+		a.mov(rdx, fakeContext);
+		a.sub(rsp, 0x20);
+
+		/*
+		if (type == 1)
+			a.call(fakeException);
+		else
+			a.call(fakeException2);
+		*/
+		a.call(fakeException);
+
+		a.add(rsp, 0x20);
+		a.pop(rdx);
+		a.pop(rcx);
+
+		a.jmp(jmpAddress);
+
+		// TODO:
+		// jmp into our asmjit stub
+		// create fake exception struct
+		// fill struct with fake data that we caught an int2d exception
+		// prepare rcx rdx arguments
+		// jmp to veh
+
+		void* asmjitResult = nullptr;
+		runtime.add(&asmjitResult, &code);
+
+		// copy over the content to the stub
+		uint8_t* tempBuffer = (uint8_t*)malloc(sizeof(uint8_t) * code.codeSize());
+		memcpy(tempBuffer, asmjitResult, code.codeSize());
+		memcpy(int2DAsmStubLocation, tempBuffer, sizeof(uint8_t) * code.codeSize());
+
+		runtime.release(asmjitResult);
+
+		const int callInstructionBytes = 7;
+		const int callInstructionLength = sizeof(uint8_t) * callInstructionBytes;
+
+		// E8 cd CALL rel32  Call near, relative, displacement relative to next instruction
+		uint8_t* jmpInstructionBuffer = (uint8_t*)malloc(sizeof(uint8_t) * callInstructionBytes);
+		uint64_t jmpDistance = (uint64_t)int2DAsmStubLocation - (uint64_t)functionAddress - 5;
+
+		if (jmpInstructionBuffer != nullptr)
+		{
+			jmpInstructionBuffer[0] = 0xE9;
+			jmpInstructionBuffer[1] = (jmpDistance >> (0 * 8));
+			jmpInstructionBuffer[2] = (jmpDistance >> (1 * 8));
+			jmpInstructionBuffer[3] = (jmpDistance >> (2 * 8));
+			jmpInstructionBuffer[4] = (jmpDistance >> (3 * 8));
+			jmpInstructionBuffer[5] = 0x90;
+			jmpInstructionBuffer[6] = 0x90;
+		}
+
+		DWORD old_protect_stub{};
+		int c = VirtualProtect(functionAddress, callInstructionLength, PAGE_EXECUTE_READWRITE, &old_protect_stub);
+
+		if (c != 0)
+			memcpy(functionAddress, jmpInstructionBuffer, callInstructionLength);
+		else
+			printf("couldnt change page protection at %llx\n", functionAddress);
+
+		int d = VirtualProtect(functionAddress, callInstructionLength, old_protect_stub, &old_protect_stub);
+		FlushInstructionCache(GetCurrentProcess(), functionAddress, callInstructionLength);
+
+		int2DAsmStubLocation += 0x128;
+	}
+
+	printf("done\n");
+}
+
 void RemoveNtdllChecksumChecks()
 {
 	void* baseModule = GetModuleHandle(nullptr);
@@ -1296,6 +1561,8 @@ void RemoveNtdllChecksumChecks()
 		uint8_t* tempBuffer = (uint8_t*)malloc(sizeof(uint8_t) * code.codeSize());
 		memcpy(tempBuffer, asmjitResult, code.codeSize());
 		memcpy(currentStubOffset, tempBuffer, sizeof(uint8_t) * code.codeSize());
+
+		runtime.release(asmjitResult);
 
 		DWORD old_protect{};
 		size_t instructionLength = 0x8;

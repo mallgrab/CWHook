@@ -12,6 +12,7 @@ void CreateInlineAsmStub();
 void CreateChecksumHealingStub();
 void NtdllAsmStub();
 void RemoveNtdllChecksumChecks();
+void RemoveInt2DAntiDebugging();
 void DbgRemove();
 
 struct ntdllDbgLocations {
